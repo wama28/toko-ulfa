@@ -10,7 +10,9 @@ const pool = mysql.createPool({
     database: process.env.DB_NAME || 'db_ud_ulfa',
     waitForConnections: true,
     connectionLimit: 10,
-    decimalNumbers: true // kolom DECIMAL dikembalikan sebagai angka, bukan string
+    decimalNumbers: true, // kolom DECIMAL dikembalikan sebagai angka, bukan string
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10000
 });
 
 // Cek koneksi saat server start
