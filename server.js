@@ -408,6 +408,7 @@ app.get('/api', (req, res) => {
             'GET /api/docs (Swagger UI)',
             'POST /api/auth/login',
             'GET /api/auth/me (Bearer)',
+            'PUT /api/auth/profile (Bearer)',
             'POST /api/auth/logout (Bearer)',
             'POST /api/auth/lupa-password',
             'POST /api/auth/reset-password',

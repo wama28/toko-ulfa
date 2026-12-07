@@ -359,6 +359,64 @@ function pasangAuth(app) {
         gagal.delete(user.username.toLowerCase());
         res.json({ message: 'Password berhasil diganti. Silakan login dengan password baru.' });
     });
+
+    // PUT /api/auth/profile — user ubah data diri sendiri (nama, email, no_wa, password)
+    app.put('/api/auth/profile', wajibLogin, async (req, res) => {
+        const { id } = req.user;
+        const [rows] = await db.query('SELECT * FROM users WHERE id = ?', [id]);
+        if (!rows[0]) throw httpError(404, 'Akun tidak ditemukan');
+        const lama = rows[0];
+
+        const body  = req.body || {};
+        const nama  = body.nama  !== undefined ? String(body.nama).trim()  : lama.nama;
+        const email = body.email !== undefined ? (body.email ? String(body.email).trim() : null) : lama.email;
+
+        // Format no_wa: 08xxx → 628xxx
+        let no_wa = lama.no_wa;
+        if (body.no_wa !== undefined) {
+            if (!body.no_wa) {
+                no_wa = null;
+            } else {
+                no_wa = String(body.no_wa).replace(/\D/g, '');
+                if (no_wa.startsWith('0')) no_wa = '62' + no_wa.slice(1);
+                if (!no_wa.startsWith('62')) no_wa = '62' + no_wa;
+            }
+        }
+
+        // Cek duplikat email / no_wa (kecuali milik sendiri)
+        if (email || no_wa) {
+            const [cek] = await db.query(
+                'SELECT id, email, no_wa FROM users WHERE id != ? AND ((email IS NOT NULL AND email = ?) OR (no_wa IS NOT NULL AND no_wa = ?))',
+                [id, email || '', no_wa || '']
+            );
+            if (cek.length > 0) {
+                const c = cek[0];
+                if (email && c.email === email) throw httpError(409, 'Email sudah dipakai akun lain');
+                if (no_wa && c.no_wa === no_wa) throw httpError(409, 'Nomor WhatsApp sudah dipakai akun lain');
+            }
+        }
+
+        // Ganti password jika dikirim
+        let password_hash = lama.password_hash;
+        if (body.password_baru) {
+            const password_baru = String(body.password_baru);
+            // Wajib verifikasi password lama dulu
+            if (!body.password_lama) throw httpError(400, 'Password lama wajib diisi untuk mengganti password');
+            const cocok = await cekPassword(String(body.password_lama), lama.password_hash);
+            if (!cocok) throw httpError(400, 'Password lama tidak sesuai');
+            if (password_baru.length < 8) throw httpError(400, 'Password baru minimal 8 karakter');
+            if (password_baru.length > 128) throw httpError(400, 'Password baru maksimal 128 karakter');
+            password_hash = await hashPassword(password_baru);
+        }
+
+        await db.query(
+            'UPDATE users SET nama = ?, email = ?, no_wa = ?, password_hash = ? WHERE id = ?',
+            [nama, email, no_wa, password_hash, id]
+        );
+
+        const [updated] = await db.query('SELECT id, username, email, no_wa, nama, role FROM users WHERE id = ?', [id]);
+        res.json({ message: 'Profil berhasil diperbarui', user: updated[0] });
+    });
 }
 
 module.exports = pasangAuth;
