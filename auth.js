@@ -304,25 +304,20 @@ function pasangAuth(app) {
             const pesanOtp = 'Kode OTP reset password E-Kasir UD. ULFA: *' + otp + '*\n\nBerlaku ' + MASA_RESET_MENIT + ' menit. Jangan berikan kode ini kepada siapa pun.';
             const pesanEmail = 'Kode OTP reset password E-Kasir UD. ULFA: ' + otp + '\n\nBerlaku ' + MASA_RESET_MENIT + ' menit. Jangan berikan kode ini kepada siapa pun.\nAbaikan email ini jika Anda tidak meminta reset password.';
 
-            // Kirim via WhatsApp jika no_wa ada
+            // Kirim WhatsApp dan email secara async (non-blocking) agar response cepat
             if (user.no_wa) {
-                try {
-                    await kirimWhatsApp(user.no_wa, pesanOtp);
-                    console.log('[RESET PASSWORD] OTP dikirim via WhatsApp ke "' + user.username + '".');
-                } catch (err) {
-                    console.error('[RESET PASSWORD] Gagal kirim WhatsApp untuk "' + user.username + '": ' + err.message);
-                }
+                kirimWhatsApp(user.no_wa, pesanOtp)
+                    .then(() => console.log('[RESET PASSWORD] OTP dikirim via WhatsApp ke "' + user.username + '".'))
+                    .catch((err) => console.error('[RESET PASSWORD] Gagal kirim WhatsApp untuk "' + user.username + '": ' + err.message));
             }
 
-            // Kirim via email jika email ada
             if (user.email) {
-                try {
-                    await kirimEmail(user.email, 'Kode OTP reset password: ' + otp, pesanEmail);
-                    console.log('[RESET PASSWORD] OTP dikirim ke email akun "' + user.username + '".');
-                } catch (err) {
-                    console.error('[RESET PASSWORD] Gagal mengirim email untuk "' + user.username + '": ' + err.message);
-                    console.log('[RESET PASSWORD] OTP cadangan untuk "' + user.username + '": ' + otp + ' (berlaku ' + MASA_RESET_MENIT + ' menit)');
-                }
+                kirimEmail(user.email, 'Kode OTP reset password: ' + otp, pesanEmail)
+                    .then(() => console.log('[RESET PASSWORD] OTP dikirim ke email akun "' + user.username + '".'))
+                    .catch((err) => {
+                        console.error('[RESET PASSWORD] Gagal mengirim email untuk "' + user.username + '": ' + err.message);
+                        console.log('[RESET PASSWORD] OTP cadangan untuk "' + user.username + '": ' + otp + ' (berlaku ' + MASA_RESET_MENIT + ' menit)');
+                    });
             }
 
             if (!user.no_wa && !user.email) {
