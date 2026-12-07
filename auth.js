@@ -46,6 +46,46 @@ async function siapkanTabel() {
     if (!ada[0] || !ada[0].n) {
         await db.query('ALTER TABLE users ADD COLUMN reset_percobaan INT NOT NULL DEFAULT 0');
     }
+    // kolom no_wa
+    const [adaWa] = await db.query(
+        "SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'users' AND column_name = 'no_wa'"
+    );
+    if (!adaWa[0] || !adaWa[0].n) {
+        await db.query('ALTER TABLE users ADD COLUMN no_wa VARCHAR(20) NULL AFTER email');
+    }
+}
+
+// ---------- Pengiriman WhatsApp (Fonnte) ----------
+async function kirimWhatsApp(nomorWa, pesan) {
+    const token = process.env.FONNTE_TOKEN;
+    if (!token) throw new Error('FONNTE_TOKEN belum diisi di .env');
+
+    // Format nomor: hilangkan + dan 0 di depan, tambah 62
+    let nomor = String(nomorWa).replace(/\D/g, '');
+    if (nomor.startsWith('0')) nomor = '62' + nomor.slice(1);
+    if (!nomor.startsWith('62')) nomor = '62' + nomor;
+
+    const https = require('https');
+    const data = new URLSearchParams({ target: nomor, message: pesan }).toString();
+    return new Promise((resolve, reject) => {
+        const req = https.request({
+            hostname: 'api.fonnte.com',
+            path: '/send',
+            method: 'POST',
+            headers: {
+                'Authorization': token,
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Content-Length': Buffer.byteLength(data)
+            }
+        }, res => {
+            let body = '';
+            res.on('data', d => body += d);
+            res.on('end', () => resolve(JSON.parse(body)));
+        });
+        req.on('error', reject);
+        req.write(data);
+        req.end();
+    });
 }
 
 // ---------- Pengiriman email (Gmail lewat nodemailer) ----------
@@ -227,7 +267,7 @@ function pasangAuth(app) {
     });
 
     app.get('/api/auth/me', wajibLogin, async (req, res) => {
-        const [rows] = await db.query('SELECT id, username, email, nama, role FROM users WHERE id = ?', [req.user.id]);
+        const [rows] = await db.query('SELECT id, username, email, no_wa, nama, role FROM users WHERE id = ?', [req.user.id]);
         if (!rows[0]) throw httpError(401, 'Akun tidak ditemukan');
         res.json(rows[0]);
     });
@@ -240,16 +280,19 @@ function pasangAuth(app) {
 
     app.post('/api/auth/lupa-password', async (req, res) => {
         const body = req.body || {};
-        const akun = String(body.akun || body.username || body.email || '').trim();
-        if (!akun) throw httpError(400, 'Akun (username atau email) wajib diisi');
+        const akun = String(body.akun || body.username || body.email || body.no_wa || '').trim();
+        if (!akun) throw httpError(400, 'Akun (username, email, atau no WhatsApp) wajib diisi');
 
-        const hasil = { message: 'Jika akun terdaftar, kode OTP telah dikirim ke email akun.' };
-        const [rows] = await db.query('SELECT id, username, email FROM users WHERE username = ? OR email = ? LIMIT 1', [akun, akun]);
+        const hasil = { message: 'Jika akun terdaftar, kode OTP telah dikirim.' };
+        const [rows] = await db.query(
+            'SELECT id, username, email, no_wa FROM users WHERE username = ? OR email = ? OR no_wa = ? LIMIT 1',
+            [akun, akun, akun]
+        );
         const user = rows[0];
         if (user) {
             const kunci = String(user.id);
             const sebelumnya = terakhirMinta.get(kunci) || 0;
-            if (Date.now() - sebelumnya < JEDA_KIRIM_OTP_MS) return res.json(hasil); // jawaban sama, tidak kirim lagi
+            if (Date.now() - sebelumnya < JEDA_KIRIM_OTP_MS) return res.json(hasil);
             terakhirMinta.set(kunci, Date.now());
 
             const otp = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
@@ -257,20 +300,35 @@ function pasangAuth(app) {
                 'UPDATE users SET reset_token_hash = ?, reset_percobaan = 0, reset_expires = DATE_ADD(NOW(), INTERVAL ' + MASA_RESET_MENIT + ' MINUTE) WHERE id = ?',
                 [hashOtp(user.id, otp), user.id]
             );
-            const isi = 'Kode OTP reset password E-Kasir UD. ULFA: ' + otp + '\n\n' +
-                'Berlaku ' + MASA_RESET_MENIT + ' menit. Jangan berikan kode ini kepada siapa pun.\n' +
-                'Abaikan email ini jika Anda tidak meminta reset password.';
+
+            const pesanOtp = 'Kode OTP reset password E-Kasir UD. ULFA: *' + otp + '*\n\nBerlaku ' + MASA_RESET_MENIT + ' menit. Jangan berikan kode ini kepada siapa pun.';
+            const pesanEmail = 'Kode OTP reset password E-Kasir UD. ULFA: ' + otp + '\n\nBerlaku ' + MASA_RESET_MENIT + ' menit. Jangan berikan kode ini kepada siapa pun.\nAbaikan email ini jika Anda tidak meminta reset password.';
+
+            // Kirim via WhatsApp jika no_wa ada
+            if (user.no_wa) {
+                try {
+                    await kirimWhatsApp(user.no_wa, pesanOtp);
+                    console.log('[RESET PASSWORD] OTP dikirim via WhatsApp ke "' + user.username + '".');
+                } catch (err) {
+                    console.error('[RESET PASSWORD] Gagal kirim WhatsApp untuk "' + user.username + '": ' + err.message);
+                }
+            }
+
+            // Kirim via email jika email ada
             if (user.email) {
                 try {
-                    await kirimEmail(user.email, 'Kode OTP reset password: ' + otp, isi);
+                    await kirimEmail(user.email, 'Kode OTP reset password: ' + otp, pesanEmail);
                     console.log('[RESET PASSWORD] OTP dikirim ke email akun "' + user.username + '".');
                 } catch (err) {
                     console.error('[RESET PASSWORD] Gagal mengirim email untuk "' + user.username + '": ' + err.message);
                     console.log('[RESET PASSWORD] OTP cadangan untuk "' + user.username + '": ' + otp + ' (berlaku ' + MASA_RESET_MENIT + ' menit)');
                 }
-            } else {
-                console.log('[RESET PASSWORD] Akun "' + user.username + '" belum punya email. OTP: ' + otp + ' (berlaku ' + MASA_RESET_MENIT + ' menit)');
             }
+
+            if (!user.no_wa && !user.email) {
+                console.log('[RESET PASSWORD] Akun "' + user.username + '" belum punya email/WA. OTP: ' + otp);
+            }
+
             if (process.env.RESET_TOKEN_DI_RESPONSE === 'true') hasil.otp = otp;
         }
         res.json(hasil);

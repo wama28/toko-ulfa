@@ -1,12 +1,12 @@
 ﻿// Membuat (atau mengatur ulang password) akun admin.
-// Cara pakai: node buat-admin.js <username> <password> [email] [nama...]
+// Cara pakai: node buat-admin.js <username> <password> [email] [no_wa] [nama...]
 const auth = require('./auth');
 const db = require('./db');
 
 (async () => {
-    const [username, password, email, ...namaBagian] = process.argv.slice(2);
+    const [username, password, email, no_wa, ...namaBagian] = process.argv.slice(2);
     if (!username || !password) {
-        console.log('Cara pakai: node buat-admin.js <username> <password> [email] [nama...]');
+        console.log('Cara pakai: node buat-admin.js <username> <password> [email] [no_wa] [nama...]');
         process.exit(1);
     }
     if (password.length < 8) {
@@ -17,11 +17,14 @@ const db = require('./db');
         await auth.siapkanTabel();
         const hash = await auth.hashPassword(password);
         await db.query(
-            'INSERT INTO users (username, email, nama, password_hash, role) VALUES (?, ?, ?, ?, ?) ' +
-            'ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), email = COALESCE(VALUES(email), email)',
-            [username, email || null, namaBagian.join(' ') || 'Admin', hash, 'admin']
+            'INSERT INTO users (username, email, no_wa, nama, password_hash, role) VALUES (?, ?, ?, ?, ?, ?) ' +
+            'ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), email = COALESCE(VALUES(email), email), no_wa = COALESCE(VALUES(no_wa), no_wa)',
+            [username, email || null, no_wa || null, namaBagian.join(' ') || 'Admin', hash, 'admin']
         );
-        console.log('Akun siap dipakai. Username: ' + username + (email ? ' | Email: ' + email : ''));
+        console.log('Akun siap dipakai.');
+        console.log('Username : ' + username);
+        if (email) console.log('Email    : ' + email);
+        if (no_wa) console.log('No WA    : ' + no_wa);
         process.exit(0);
     } catch (err) {
         console.error('GAGAL membuat akun:', err.message);
