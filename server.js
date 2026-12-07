@@ -49,6 +49,10 @@ app.use((req, res, next) => {
 const pasangAuth = require('./auth');
 pasangAuth(app);
 
+/* USER-MANAGEMENT */
+const pasangUsers = require('./users');
+pasangUsers(app);
+
 // --- Folder upload lokal (hanya dipakai saat development / ngrok, bukan Vercel) ---
 const uploadDir = path.join(__dirname, 'uploads');
 if (!process.env.VERCEL) {
@@ -407,7 +411,13 @@ app.get('/api', (req, res) => {
             'POST /api/auth/logout (Bearer)',
             'POST /api/auth/lupa-password',
             'POST /api/auth/reset-password',
-            'GET /api/documentation'
+            'GET /api/documentation',
+            'GET /api/users (Bearer admin)',
+            'GET /api/users/:id (Bearer admin)',
+            'POST /api/users (Bearer admin)',
+            'PUT /api/users/:id (Bearer admin)',
+            'PUT /api/users/:id/password (Bearer admin)',
+            'DELETE /api/users/:id (Bearer admin)'
         ]
     });
 });
